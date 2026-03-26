@@ -1,0 +1,12 @@
+/** @type {import('jest').Config} */
+module.exports = {
+  preset: "ts-jest",
+  testEnvironment: "node",
+  rootDir: "./src",
+  testMatch: ["**/__tests__/**/*.test.ts"],
+  moduleNameMapper: {
+    "^@io/shared$": "<rootDir>/index.ts",
+  },
+  coverageDirectory: "../coverage",
+  collectCoverageFrom: ["**/*.ts", "!**/__tests__/**", "!**/index.ts"],
+};

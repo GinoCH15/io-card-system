@@ -1,0 +1,91 @@
+services:
+  # ─── Kafka (KRaft mode — sin Zookeeper) ──────────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: io-kafka
+    hostname: kafka
+    ports:
+      - "9092:9092"   # para los servicios Node corriendo en el host
+      - "9093:9093"   # controller KRaft (interno)
+      - "29092:29092" # para contenedores dentro de la red Docker (Kafka UI, kafka-init)
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+
+      # Dos listeners:
+      #   EXTERNAL → para clientes en el host (Node.js): localhost:9092
+      #   INTERNAL → para clientes en la red Docker (Kafka UI, kafka-init): kafka:29092
+      KAFKA_LISTENERS: EXTERNAL://0.0.0.0:9092,INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: EXTERNAL://localhost:9092,INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: EXTERNAL:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_RETENTION_HOURS: 168
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:9092 --list > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 15s
+
+  # ─── Init: pre-crea los tópicos ───────────────────────────────────────────
+  # Usa el listener INTERNO (kafka:29092) porque corre dentro de Docker
+  kafka-init:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: io-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command: >
+      bash -c "
+        echo '>>> Creating Kafka topics...' &&
+        kafka-topics --bootstrap-server kafka:29092
+          --create --if-not-exists
+          --topic io.card.requested.v1
+          --partitions 3 --replication-factor 1
+          --config retention.ms=604800000 &&
+        kafka-topics --bootstrap-server kafka:29092
+          --create --if-not-exists
+          --topic io.cards.issued.v1
+          --partitions 3 --replication-factor 1
+          --config retention.ms=604800000 &&
+        kafka-topics --bootstrap-server kafka:29092
+          --create --if-not-exists
+          --topic io.card.requested.v1.dlq
+          --partitions 1 --replication-factor 1
+          --config retention.ms=2592000000 &&
+        echo '>>> Topics ready:' &&
+        kafka-topics --bootstrap-server kafka:29092 --list
+      "
+
+  # ─── Kafka UI ─────────────────────────────────────────────────────────────
+  # Usa el listener INTERNO (kafka:29092) — así los metadatos que devuelve
+  # el broker también apuntan a kafka:29092, resolvible dentro de Docker.
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: io-kafka-ui
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: io-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      DYNAMIC_CONFIG_ENABLED: "true"
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+volumes:
+  kafka-data:

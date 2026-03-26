@@ -1,0 +1,23 @@
+{
+  "name": "io-card-system",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build:shared": "npm run build --workspace=packages/shared",
+    "build": "npm run build:shared && npm run build --workspace=packages/card-issuer && npm run build --workspace=packages/card-processor",
+    "dev:issuer": "npm run dev --workspace=packages/card-issuer",
+    "dev:processor": "npm run dev --workspace=packages/card-processor",
+    "test": "npm run test --workspaces --if-present",
+    "test:cov": "npm run test:cov --workspaces --if-present",
+    "infra:up": "docker-compose up -d",
+    "infra:down": "docker-compose down -v",
+    "infra:logs": "docker-compose logs -f kafka"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5",
+    "@types/node": "^20.12.12"
+  }
+}
